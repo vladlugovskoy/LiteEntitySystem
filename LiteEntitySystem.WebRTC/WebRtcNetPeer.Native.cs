@@ -141,7 +141,8 @@ public sealed partial class WebRtcNetPeer
         int id = reliable ? _reliable : _unreliable;
         int queued = rtcGetBufferedAmount(id);
         if (queued < 0 || data.Length > rtcMaxMessageSize(id)) { _error = "Channel unavailable or message too large"; return; }
-        if (queued + (long)data.Length > QueueBytes)
+        long limit = reliable ? QueueBytes : UnreliableQueueBytes;
+        if (queued + (long)data.Length > limit)
         {
             if (reliable) _error = "Reliable send queue full";
             return;

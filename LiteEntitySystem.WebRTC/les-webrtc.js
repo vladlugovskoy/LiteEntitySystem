@@ -1,7 +1,16 @@
 // One binary LES packet per SCTP message. Externally negotiated stream IDs match the server.
+// When the queue is full, drop the oldest unreliable packet and keep the newest.
+function dropOldestUnreliable(s) {
+    const index = s.packets.findIndex(packet => !packet.reliable);
+    if (index < 0) return false;
+    s.bytes -= s.packets[index].data.byteLength;
+    s.packets.splice(index, 1);
+    return true;
+}
 export async function connect(url, ice, maxReliable, maxUnreliable, byteLimit, countLimit) {
     const pc = new RTCPeerConnection({ iceServers: JSON.parse(ice) });
-    const s = { pc, byteLimit, packets: [], bytes: 0, error: null };
+    // Same budget as WebRtcNetPeer.UnreliableQueueBytes: do not stack seconds of stale packets.
+    const s = { pc, byteLimit, unreliableSendLimit: maxUnreliable * 4, packets: [], bytes: 0, error: null };
     const abort = new AbortController();
     const timeout = setTimeout(() => abort.abort(new Error("WebRTC handshake timed out")), 15000);
     function fail(message) {
@@ -35,12 +44,15 @@ export async function connect(url, ice, maxReliable, maxUnreliable, byteLimit, c
                 const reliable = channel === s.reliable;
                 if (!(data instanceof ArrayBuffer) || !data.byteLength || data.byteLength > (reliable ? maxReliable : maxUnreliable))
                     return fail("Invalid data channel message");
-                if (s.packets.length >= countLimit || s.bytes + data.byteLength > byteLimit) {
-                    if (reliable) fail("Reliable receive queue full");
-                    return;
+                const copy = new Uint8Array(data);
+                while (s.packets.length >= countLimit || s.bytes + copy.byteLength > byteLimit) {
+                    if (!dropOldestUnreliable(s)) {
+                        if (reliable) fail("Reliable receive queue full");
+                        return;
+                    }
                 }
-                s.packets.push(new Uint8Array(data));
-                s.bytes += data.byteLength;
+                s.packets.push({ data: copy, reliable });
+                s.bytes += copy.byteLength;
             };
         }
         pc.onconnectionstatechange = () => {
@@ -64,13 +76,14 @@ export function error(s) { return s.error; }
 export function receive(s) {
     const packet = s.packets.shift();
     if (!packet) return null;
-    s.bytes -= packet.length;
-    return packet;
+    s.bytes -= packet.data.byteLength;
+    return packet.data;
 }
 export function send(s, bytes, reliable) {
     if (s.error) return;
     const channel = reliable ? s.reliable : s.unreliable;
-    if (channel.bufferedAmount + bytes.length > s.byteLimit) {
+    const limit = reliable ? s.byteLimit : s.unreliableSendLimit;
+    if (channel.bufferedAmount + bytes.length > limit) {
         if (reliable) s.error = "Reliable send queue full";
         return;
     }

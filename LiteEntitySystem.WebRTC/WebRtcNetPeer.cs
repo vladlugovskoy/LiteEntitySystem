@@ -9,6 +9,9 @@ public sealed partial class WebRtcNetPeer : AbstractNetPeer, IDisposable
     public const int MaxReliable = 256 * 1024;
     internal const int QueueBytes = 1024 * 1024;
     internal const int QueuePackets = 256;
+    // Unreliable world states are rebuilt from the last ack. Keeping seconds of them
+    // makes a stalled browser play old movement after it resumes. Reliable data still uses QueueBytes.
+    internal const int UnreliableQueueBytes = MaxUnreliable * 4;
     private long _lastReceive = Stopwatch.GetTimestamp();
     private volatile string? _error;
     private bool _disposed;

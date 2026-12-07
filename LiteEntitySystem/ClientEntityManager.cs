@@ -163,6 +163,12 @@ namespace LiteEntitySystem
         private float _jitterPrevTime;
         private float _jitterMiddle;
         private float _jitterSum;
+        // Wall clock of the last applied server tick. Packets older than this are leftovers
+        // from a stall (world load, unfocused tab) and must not be played or acked.
+        private readonly Stopwatch _stateClock = new();
+        private ushort _stateClockTick;
+        private bool _stateClockSet;
+        private const int StaleStateTicks = 45;
         
         //local player
         private NetPlayer _localPlayer;
@@ -383,6 +389,9 @@ namespace LiteEntitySystem
                         controller.ClearClientStoredInputs();
                     _storedInputHeaders.Clear();
                     _jitterTimer.Reset();
+                    _stateClock.Restart();
+                    _stateClockTick = _stateA.Tick;
+                    _stateClockSet = true;
                     
                     _stateA.ExecuteRpcs((ushort)(_stateA.Tick - 1),RPCExecuteMode.FirstSync);
                     ReadDiff();
@@ -437,28 +446,61 @@ namespace LiteEntitySystem
                         //    Logger.Log($"Parts: {serverState.TotalPartsCount}");
                         if (Utils.SequenceDiff(serverState.LastReceivedTick, _lastReceivedInputTick) > 0)
                             _lastReceivedInputTick = serverState.LastReceivedTick;
-                        if (Utils.SequenceDiff(serverState.Tick, _lastReadyTick) > 0)
-                            _lastReadyTick = serverState.Tick;
                         _receivedStates.Remove(serverState.Tick);
 
-                        if (_readyStates.Count == MaxSavedStateDiff)
+                        if (IsStaleState(serverState.Tick))
                         {
-                            //one state should be already preloaded
-                            _remoteInterpolationTimer = _remoteInterpolationTotalTime;
-                            //fast-forward
-                            GoToNextState();
-                            
-                            //to add space to _readyStates
+                            // Leave _lastReadyTick unchanged so the next live diff still contains every missed field.
+                            _statesPool.Enqueue(serverState);
+                        }
+                        else
+                        {
+                            NoteStateClock(serverState.Tick);
+                            if (Utils.SequenceDiff(serverState.Tick, _lastReadyTick) > 0)
+                                _lastReadyTick = serverState.Tick;
+
+                            if (_readyStates.Count == MaxSavedStateDiff)
+                            {
+                                //one state should be already preloaded
+                                _remoteInterpolationTimer = _remoteInterpolationTotalTime;
+                                //fast-forward
+                                GoToNextState();
+
+                                //to add space to _readyStates
+                                PreloadNextState();
+                            }
+
+                            _readyStates.Add(serverState, serverState.Tick);
                             PreloadNextState();
                         }
-
-                        _readyStates.Add(serverState, serverState.Tick);
-                        PreloadNextState();
                     }
                 }
             }
 
             return DeserializeResult.Done;
+        }
+
+        private bool IsStaleState(ushort tick)
+        {
+            if (!_stateClockSet || DeltaTimeF <= 0f)
+                return false;
+
+            int advance = (int)(_stateClock.ElapsedMilliseconds / 1000f / DeltaTimeF);
+            if (advance > 10000)
+                return true;
+
+            ushort expected = (ushort)(_stateClockTick + advance);
+            return Utils.SequenceDiff(expected, tick) > StaleStateTicks;
+        }
+
+        private void NoteStateClock(ushort tick)
+        {
+            if (!_stateClockSet || Utils.SequenceDiff(tick, _stateClockTick) > 0)
+            {
+                _stateClock.Restart();
+                _stateClockTick = tick;
+                _stateClockSet = true;
+            }
         }
 
         private bool PreloadNextState()
@@ -474,6 +516,9 @@ namespace LiteEntitySystem
                 NetworkJitter = _jitterMiddle;
             
             _stateB = _readyStates.ExtractMin();
+            // Unchanged fields are omitted from the diff. Without this, a remote
+            // position keeps its default zero and the next lerp pulls the player to the origin.
+            KeepRemoteInterpolationAtCurrentValue();
             _stateB.Preload(EntitiesDict);
             //Logger.Log($"Preload A: {_stateA.Tick}, B: {_stateB.Tick}");
 
@@ -483,8 +528,14 @@ namespace LiteEntitySystem
             float lowestBound = NetworkJitter * 1.5f + PreferredBufferTimeLowest;
             float upperBound = NetworkJitter * 1.5f + PreferredBufferTimeHighest;
 
-            //tune buffer playing speed 
-            _remoteInterpolationTotalTime = Utils.SequenceDiff(_stateB.Tick, _stateA.Tick) * DeltaTimeF;
+            //tune buffer playing speed
+            // Only a stall-sized hole is skipped. A short gap stays smooth.
+            int tickGap = Utils.SequenceDiff(_stateB.Tick, _stateA.Tick);
+            if (tickGap < 1)
+                tickGap = 1;
+            if (tickGap > MaxSavedStateDiff)
+                tickGap = 1;
+            _remoteInterpolationTotalTime = tickGap * DeltaTimeF;
             _remoteInterpolationTotalTime *= 1 - GetSpeedMultiplier(LerpBufferTimeLength)*TimeSpeedChangeCoef;
 
             //tune game prediction and input generation speed
@@ -495,6 +546,25 @@ namespace LiteEntitySystem
             float GetSpeedMultiplier(float bufferTime) =>
                 Utils.Lerp(-1f, 0f, Utils.InvLerp(lowestBound - TimeSpeedChangeFadeTime, lowestBound, bufferTime)) +
                 Utils.Lerp(0f, 1f, Utils.InvLerp(upperBound, upperBound + TimeSpeedChangeFadeTime, bufferTime));
+        }
+
+        private void KeepRemoteInterpolationAtCurrentValue()
+        {
+            var entities = EntitiesDict;
+            for (int id = 0; id < entities.Length; id++)
+            {
+                var entity = entities[id];
+                if (entity == null || entity.IsDestroyed || !entity.IsRemoteControlled)
+                    continue;
+
+                ref var classData = ref ClassDataDict[entity.ClassId];
+                for (int i = 0; i < classData.InterpolatedCount; i++)
+                {
+                    ref var field = ref classData.Fields[i];
+                    var target = field.GetTargetObjectAndOffset(entity, out int offset);
+                    field.TypeProcessor.SetInterpValueFromCurrentValue(target, offset);
+                }
+            }
         }
 
         private unsafe void GoToNextState()
@@ -792,7 +862,13 @@ namespace LiteEntitySystem
                 {
                     GoToNextState();
                     if (!PreloadNextState())
+                    {
+                        // A stalled frame must not leave seconds on the timer and extrapolate the last state.
+                        if (_remoteInterpolationTotalTime > 0f &&
+                            _remoteInterpolationTimer > _remoteInterpolationTotalTime)
+                            _remoteInterpolationTimer = 0f;
                         break;
+                    }
                 }
                 _stateB?.PreloadInterpolationForNewEntities();
                 _remoteLerpFactor = _remoteInterpolationTimer / _remoteInterpolationTotalTime;
