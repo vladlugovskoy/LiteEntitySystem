@@ -275,7 +275,9 @@ namespace LiteEntitySystem
 
         static Utils()
         {            
-            IsMono = Type.GetType("Mono.Runtime") != null
+            // The .NET 10 browser runtime uses Mono without the legacy Mono.Runtime marker.
+            IsMono = RuntimeInformation.IsOSPlatform(OSPlatform.Create("BROWSER"))
+                     || Type.GetType("Mono.Runtime") != null
                      || RuntimeInformation.OSDescription.Contains("android")
                      || RuntimeInformation.OSDescription.Contains("ios");
             

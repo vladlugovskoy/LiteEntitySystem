@@ -1,0 +1,9 @@
+<linker>
+  <!-- LES discovers private fields and hashes the layout of nested payload types. -->
+  <assembly fullname="LiteEntitySystem">
+    <type fullname="*" preserve="fields" required="false" />
+  </assembly>
+  <assembly fullname="BrowserSmoke">
+    <type fullname="*" preserve="fields" required="false" />
+  </assembly>
+</linker>

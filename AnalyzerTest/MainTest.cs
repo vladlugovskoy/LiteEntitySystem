@@ -18,6 +18,7 @@ public class MainTest
     {
         var t = new Test
         {
+            ReferenceAssemblies = ReferenceAssemblies.Net.Net80,
             TestState =
             {
                 Sources = { text },

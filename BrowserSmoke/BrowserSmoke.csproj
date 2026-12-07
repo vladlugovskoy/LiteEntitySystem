@@ -1,0 +1,21 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <PropertyGroup>
+    <TargetFramework>net10.0-browser</TargetFramework>
+    <OutputType>Exe</OutputType>
+    <RuntimeIdentifier>browser-wasm</RuntimeIdentifier>
+    <PublishTrimmed>true</PublishTrimmed>
+    <WasmMainJSPath>main.js</WasmMainJSPath>
+    <WasmMainHTMLPath>index.html</WasmMainHTMLPath>
+    <ImplicitUsings>enable</ImplicitUsings>
+    <Nullable>enable</Nullable>
+  </PropertyGroup>
+  <ItemGroup>
+    <TrimmerRootDescriptor Include="NetworkFields.xml" />
+    <ProjectReference Include="../LiteEntitySystem/LiteEntitySystem.csproj" />
+    <ProjectReference Include="../LiteEntitySystem.WebRTC/LiteEntitySystem.WebRTC.csproj" />
+    <WasmExtraFilesToDeploy Include="../LiteEntitySystem.WebRTC/les-webrtc.js" />
+    <Compile Include="../NetworkSmoke/NetworkWorld.cs" Link="NetworkWorld.cs" />
+    <Compile Include="../LiteEntitySystem.Tests/TestClasses.cs" Link="TestClasses.cs" />
+    <Compile Include="../LiteEntitySystem.Tests/LocalWorldScenario.cs" Link="LocalWorldScenario.cs" />
+  </ItemGroup>
+</Project>

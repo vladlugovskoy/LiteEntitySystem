@@ -1,4 +1,90 @@
-# LiteEntitySystem
+# HealthLiteEntitySystem
+
+Форк LiteEntitySystem для .NET 10 и браузера. Браузерный клиент подключается к выделенному серверу через WebRTC DataChannel. Сервер может обслуживать WebRTC и LiteNetLib в одном ServerEntityManager. Исходная ревизия и результаты испытаний приведены в [PROGRESS.md](PROGRESS.md).
+
+## Подключение из исходников
+
+В проекте приложения замените ссылку на пакет LiteEntitySystem ссылкой на библиотеку. Путь задаётся относительно проекта приложения.
+
+```xml
+<ItemGroup>
+  <ProjectReference Include="../LiteEntitySystem/LiteEntitySystem.csproj" />
+</ItemGroup>
+```
+
+Проект на `net10.0` использует сборку библиотеки для `net8.0`. Имя сборки и пространство имён — `LiteEntitySystem`. Для сборки вне исходного решения используйте `-p:GeneratePackageOnBuild=false`. Упаковка upstream ожидает отдельно собранный анализатор.
+
+## Проверка на .NET 10 и в Chrome
+
+Из корня репозитория выполните команды с SDK .NET 10. Для браузерных команд установите workload этого же SDK.
+
+```sh
+dotnet test LiteEntitySystem.sln -c Release -p:GeneratePackageOnBuild=false
+dotnet workload install wasm-tools
+dotnet build BrowserSmoke -c Debug -p:GeneratePackageOnBuild=false
+python -m http.server 8000 --bind 127.0.0.1 --directory BrowserSmoke/bin/Debug/net10.0-browser/browser-wasm/AppBundle
+```
+
+Откройте [локальную страницу теста](http://127.0.0.1:8000/) в Chrome. Страница показывает `PASS` или `FAIL`, а консоль браузера выводит хеш схемы, количество тиков и повторных шагов симуляции либо стек ошибки. Сервер раздаёт статические файлы. Оба менеджера LES работают внутри браузера.
+
+Для WASM AOT выполните следующие команды и откройте [страницу AOT-сборки](http://127.0.0.1:8001/).
+
+```sh
+dotnet publish BrowserSmoke -c Release -p:RunAOTCompilation=true -p:GeneratePackageOnBuild=false
+python -m http.server 8001 --bind 127.0.0.1 --directory BrowserSmoke/bin/Release/net10.0-browser/browser-wasm/AppBundle
+```
+
+В Windows при ошибке mono-aot-cross `The specified response file can not be read` используйте временный каталог с ASCII-путём. Из корня этого проекта в PowerShell перед публикацией можно выполнить следующие команды.
+
+```powershell
+$lesTemp = New-Item -ItemType Directory -Force BrowserSmoke/obj/compiler-temp
+$env:TEMP = $lesTemp.FullName
+$env:TMP = $lesTemp.FullName
+```
+
+### Поля сетевой модели при trimming
+
+LES находит закрытые поля через reflection. Скопируйте [NetworkFields.xml](BrowserSmoke/NetworkFields.xml) в браузерный проект и замените `BrowserSmoke` на имя сборки своей сетевой модели. Добавьте такие же записи для остальных сборок с сущностями, базовыми классами, SyncableField и типами сетевых данных. Подключите дескриптор в проекте, который публикуете.
+
+```xml
+<ItemGroup>
+  <TrimmerRootDescriptor Include="NetworkFields.xml" />
+</ItemGroup>
+```
+
+## WebRTC и выделенный сервер
+
+Добавьте ProjectReference на `LiteEntitySystem.WebRTC/LiteEntitySystem.WebRTC.csproj`. Сервер использует `net10.0`, браузерное приложение — `net10.0-browser` с RID `browser-wasm`. Адаптер доступен в пространстве имён `LiteEntitySystem.Transport`. Для браузера положите файл `les-webrtc.js` рядом с `index.html`. В проекте на Microsoft.NET.Sdk это делает следующий элемент.
+
+```xml
+<WasmExtraFilesToDeploy Include="../LiteEntitySystem.WebRTC/les-webrtc.js" />
+```
+
+На клиенте вызовите `await WebRtcNetPeer.ConnectAsync(offerUrl)` и передайте полученный peer в конструктор ClientEntityManager. В каждом кадре вызывайте `peer.Poll(packet => client.Deserialize(packet.Span))` перед `client.Update()`. Обрабатывайте результат Deserialize в игровом коде. Когда Poll возвращает false, прочитайте `peer.Error`, завершите сессию и вызовите Dispose. Повторное подключение создаёт новый peer и клиентский менеджер.
+
+На сервере HTTP-обработчик принимает POST с типом `application/sdp`, передаёт тело в `WebRtcNetPeer.AcceptAsync` и возвращает `Answer` с тем же типом содержимого. Передайте полученный `Peer` в цикл симуляции. Когда `IsOpen` станет true, вызовите `server.AddPlayer(peer)`. Продолжайте вызывать Poll в том же цикле и передавайте пакеты в `server.Deserialize(peer, packet.Span)`. Проверяйте Poll также во время ожидания открытия. При разрыве удалите игрока из мира и освободите peer. Полный пример с очередью между HTTP и симуляцией находится в [NetworkSmoke/Program.cs](NetworkSmoke/Program.cs).
+
+Канал 0 доставляет бинарные сообщения надёжно и по порядку. Канал 1 использует unordered delivery с нулём повторов. Максимум для ненадёжного пакета — 1200 байт, для надёжного — 256 КиБ в пределах согласованного SCTP-лимита. Сжатое начальное состояние мира должно помещаться в одно надёжное сообщение. Приёмная очередь каждого peer ограничена 256 пакетами и 1 МиБ, отправка проверяет bufferedAmount каждого канала с порогом 1 МиБ. При перегрузке допускается отбрасывание ненадёжных пакетов. Ошибка надёжной отправки или переполнение надёжной очереди завершает сессию через Poll. Тайм-аут обмена SDP и тайм-аут отсутствия входящих пакетов — по 15 секунд.
+
+Тестовый сервер привязан к loopback. Для развёртывания задайте адрес сервера и диапазон UDP-портов в AcceptAsync, откройте этот диапазон и обслуживайте страницу и signaling через HTTPS. Для клиентов за NAT можно передать настройки STUN/TURN через `iceServersJson` в ConnectAsync (массив RTCIceServer) и `iceServers` в AcceptAsync (URI серверов ICE). Проверенная локальная конфигурация обходится без внешних ICE-серверов.
+
+### Воспроизведение сетевого теста
+
+Опубликуйте BrowserSmoke с WASM AOT приведённой выше командой. Из корня репозитория запустите в первом терминале сервер, во втором — нативный клиент.
+
+```sh
+dotnet build NetworkSmoke -c Release -p:GeneratePackageOnBuild=false
+dotnet NetworkSmoke/bin/Release/net10.0/NetworkSmoke.dll server BrowserSmoke/bin/Release/net10.0-browser/browser-wasm/AppBundle
+```
+
+```sh
+dotnet NetworkSmoke/bin/Release/net10.0/NetworkSmoke.dll client
+```
+
+Откройте [сетевой сценарий](http://127.0.0.1:14571/?network) в Chrome. Страница запускает два подключения подряд. Нативный клиент остаётся на UDP-порту сервера 14572 и подтверждает согласованные позиции обоих игроков. Успех обозначают PASS на странице, два сообщения LiteNetLib с номерами раундов и завершение нативного клиента с кодом 0. Сервер пишет числа потерь, перестановок и пропусков во время 350-мс паузы. Для нового прогона перезапустите сервер и нативный клиент.
+
+## Оригинальная LiteEntitySystem
+
 Pure C# HighLevel API for multiplayer games using .NET Standard 2.1
 
 [![Made in Ukraine](https://img.shields.io/badge/made_in-ukraine-ffd700.svg?labelColor=0057b7)](https://stand-with-ukraine.pp.ua)
