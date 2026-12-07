@@ -1,0 +1,8 @@
+<linker>
+  <assembly fullname="LiteEntitySystem">
+    <type fullname="*" preserve="fields" required="false" />
+  </assembly>
+  <assembly fullname="Shared">
+    <type fullname="*" preserve="fields" required="false" />
+  </assembly>
+</linker>

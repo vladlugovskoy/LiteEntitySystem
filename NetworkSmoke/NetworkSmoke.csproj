@@ -5,6 +5,9 @@
     <Nullable>enable</Nullable>
   </PropertyGroup>
   <ItemGroup>
+    <TrimmerRootDescriptor Include="NetworkFields.xml" />
+    <Compile Include="../LiteEntitySystem.Tests/LocalWorldScenario.cs" Link="LocalWorldScenario.cs" />
+    <Compile Include="../LiteEntitySystem.Tests/TestClasses.cs" Link="TestClasses.cs" />
     <ProjectReference Include="../LiteEntitySystem.WebRTC/LiteEntitySystem.WebRTC.csproj" />
   </ItemGroup>
 </Project>

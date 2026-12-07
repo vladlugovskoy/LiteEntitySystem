@@ -262,6 +262,7 @@ namespace LiteEntitySystem
         private static readonly int MonoOffset = IntPtr.Size * 3;
         private static readonly int DotNetOffset = IntPtr.Size + 4;
         private static readonly bool IsMono;
+        internal static readonly bool UseManagedFieldOffsets;
 
         internal static int GetFieldOffset(FieldInfo fieldInfo)
         {
@@ -280,6 +281,14 @@ namespace LiteEntitySystem
                      || Type.GetType("Mono.Runtime") != null
                      || RuntimeInformation.OSDescription.Contains("android")
                      || RuntimeInformation.OSDescription.Contains("ios");
+
+#if NET8_0_OR_GREATER
+            UseManagedFieldOffsets = !IsMono && !RuntimeFeature.IsDynamicCodeSupported;
+            if (UseManagedFieldOffsets)
+                return;
+#else
+            UseManagedFieldOffsets = false;
+#endif
             
             //check field offset
             var field = typeof(TestOffset).GetField("TestValue");

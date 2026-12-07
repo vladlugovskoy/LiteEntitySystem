@@ -13,7 +13,7 @@ namespace LiteEntitySystem.Internal
     {
         public readonly string Name; //used for debug
         public readonly ValueTypeProcessor TypeProcessor;
-        public readonly int SyncableSyncVarOffset;
+        public int SyncableSyncVarOffset;
         public readonly uint Size;
         public readonly int IntSize;
         public readonly FieldType FieldType;
@@ -28,7 +28,7 @@ namespace LiteEntitySystem.Internal
         /// <summary>
         /// Direct field offset which for Entities - is SyncVar&lt;T&gt;, and for SyncableField - SyncableField
         /// </summary>
-        public readonly int Offset;
+        public int Offset;
 
         //for value type
         public EntityFieldInfo(string name, ValueTypeProcessor valueTypeProcessor, int offset, SyncFlags flags) : 

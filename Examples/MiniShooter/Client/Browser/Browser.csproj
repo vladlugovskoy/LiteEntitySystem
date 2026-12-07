@@ -1,0 +1,26 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <Import Project="../../Transport.props" />
+  <PropertyGroup>
+    <TargetFramework>net10.0-browser</TargetFramework>
+    <OutputType>Exe</OutputType>
+    <RuntimeIdentifier>browser-wasm</RuntimeIdentifier>
+    <WasmEmitSymbolMap>false</WasmEmitSymbolMap>
+    <EmccLinkOptimizationFlag>-O1</EmccLinkOptimizationFlag>
+    <TrimMode>full</TrimMode>
+    <WasmDedup>false</WasmDedup>
+    <WasmMainJSPath>main.js</WasmMainJSPath>
+    <WasmMainHTMLPath>index.html</WasmMainHTMLPath>
+    <WasmBuildNative>true</WasmBuildNative>
+  </PropertyGroup>
+  <ItemGroup>
+    <PackageReference Include="Raylib-cs" Version="8.1.0" />
+    <Compile Include="../Program.cs" />
+    <WasmExtraFilesToDeploy Condition="'$(UseLocalPackages)' != 'true'" Include="$(LesRoot)LiteEntitySystem.WebRTC/les-webrtc.js" />
+  </ItemGroup>
+  <Target Name="InterpretRaylibBindings" BeforeTargets="_WasmAotCompileApp">
+    <!-- Mono 10.0.15 crashes compiling Raylib-cs. Its native raylib.a still links into the WASM module. -->
+    <ItemGroup>
+      <_WasmAssembliesInternal Update="@(_WasmAssembliesInternal)" Condition="'%(Filename)' == 'Raylib-cs'" AOT_InternalForceToInterpret="true" />
+    </ItemGroup>
+  </Target>
+</Project>

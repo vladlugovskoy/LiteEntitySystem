@@ -75,8 +75,16 @@ namespace LiteEntitySystem
     /// </summary>
     /// <typeparam name="T">Variable type</typeparam>
     [StructLayout(LayoutKind.Sequential)]
-    public struct SyncVar<T> : ISyncVar<T>, IEquatable<T>, IEquatable<SyncVar<T>> where T : unmanaged
+    public struct SyncVar<T> : ISyncVar<T>, IEquatable<T>, IEquatable<SyncVar<T>>
+#if NET8_0_OR_GREATER
+        , INativeSyncVarOffset
+#endif
+        where T : unmanaged
     {
+#if NET8_0_OR_GREATER
+        int INativeSyncVarOffset.Measure(object owner, TypedReference location) =>
+            NativeFieldOffsets.Measure(owner, ref __refvalue(location, SyncVar<T>));
+#endif
         private T _value;
         private T _interpValue;
         

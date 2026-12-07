@@ -9,6 +9,11 @@ using NetworkSmoke;
 
 const int udpPort = 14572;
 const string connectionKey = "LES-network-smoke";
+if (args is ["local"])
+{
+    Console.WriteLine(await LiteEntitySystem.Tests.LocalWorldScenario.Run());
+    return;
+}
 if (args is ["client"])
 {
     var events = new EventBasedLiteNetListener();
@@ -50,9 +55,9 @@ if (args is ["client"])
 }
 
 if (args is not ["server", var bundle] || !File.Exists(Path.Combine(bundle, "main.js")))
-    throw new ArgumentException("Use 'server <AppBundle directory>' or 'client'.");
+    throw new ArgumentException("Use 'local', 'server <AppBundle directory>' or 'client'.");
 
-var builder = WebApplication.CreateBuilder();
+var builder = WebApplication.CreateSlimBuilder();
 builder.WebHost.UseUrls("http://127.0.0.1:14571");
 builder.WebHost.ConfigureKestrel(k => k.Limits.MaxRequestBodySize = 65536);
 var app = builder.Build();

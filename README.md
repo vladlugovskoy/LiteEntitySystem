@@ -12,7 +12,28 @@
 </ItemGroup>
 ```
 
-Проект на `net10.0` использует сборку библиотеки для `net8.0`. Имя сборки и пространство имён — `LiteEntitySystem`. Для сборки вне исходного решения используйте `-p:GeneratePackageOnBuild=false`. Упаковка upstream ожидает отдельно собранный анализатор.
+Проект на `net10.0` использует сборку библиотеки для `net8.0`. Имя сборки и пространство имён — `LiteEntitySystem`.
+
+## Подключение из локального NuGet
+
+Из корня репозитория соберите пакеты. Анализатор и RefMagic входят в пакет ядра.
+
+```powershell
+dotnet pack LiteEntitySystem -c Release -o artifacts/feed
+dotnet pack LiteEntitySystem.WebRTC -c Release -o artifacts/feed
+$lesFeed = (Resolve-Path artifacts/feed).Path
+```
+
+В игровом проекте замените прежнюю ссылку на LiteEntitySystem следующими ссылками. Для проекта без WebRTC достаточно первого пакета.
+
+```xml
+<ItemGroup>
+  <PackageReference Include="HealthLiteEntitySystem" Version="1.3.0-health.2" />
+  <PackageReference Include="HealthLiteEntitySystem.WebRTC" Version="1.3.0-health.2" />
+</ItemGroup>
+```
+
+Восстановите проект командой `dotnet restore MyGame.csproj --source $lesFeed --source https://api.nuget.org/v3/index.json` или добавьте каталог feed в NuGet.Config проекта. WebRTC-пакет автоматически добавляет les-webrtc.js в AppBundle при сборке для browser-wasm. Для trimming сохраните поля своих сетевых типов по инструкции ниже. Работающий потребитель с переключением между ProjectReference и PackageReference, команды запуска трёх клиентов и искусственная задержка описаны в [MiniShooter](Examples/MiniShooter/README.md).
 
 ## Проверка на .NET 10 и в Chrome
 
@@ -82,6 +103,26 @@ dotnet NetworkSmoke/bin/Release/net10.0/NetworkSmoke.dll client
 ```
 
 Откройте [сетевой сценарий](http://127.0.0.1:14571/?network) в Chrome. Страница запускает два подключения подряд. Нативный клиент остаётся на UDP-порту сервера 14572 и подтверждает согласованные позиции обоих игроков. Успех обозначают PASS на странице, два сообщения LiteNetLib с номерами раундов и завершение нативного клиента с кодом 0. Сервер пишет числа потерь, перестановок и пропусков во время 350-мс паузы. Для нового прогона перезапустите сервер и нативный клиент.
+
+## Native AOT на Windows x64
+
+Сервер и клиент `NetworkSmoke` публикуются одним исполняемым файлом. Для повторения проверки нужны SDK .NET 10 и инструменты сборки C++ для x64. Из корня репозитория в PowerShell выполните команды ниже. Режим `local` запускает DirectConnection и проверяет репликацию, RPC, prediction, rollback и lag compensation.
+
+```powershell
+dotnet publish NetworkSmoke -c Release -r win-x64 -p:PublishProfile=Native -p:GeneratePackageOnBuild=false
+& ./NetworkSmoke/bin/Release/net10.0/win-x64/publish/NetworkSmoke.exe local
+```
+
+Для общей сессии с браузером используйте опубликованный выше WASM AOT AppBundle. Запустите первую команду в одном терминале, вторую в другом и откройте [сетевой сценарий](http://127.0.0.1:14571/?network).
+
+```powershell
+& ./NetworkSmoke/bin/Release/net10.0/win-x64/publish/NetworkSmoke.exe server BrowserSmoke/bin/Release/net10.0-browser/browser-wasm/AppBundle
+& ./NetworkSmoke/bin/Release/net10.0/win-x64/publish/NetworkSmoke.exe client
+```
+
+В своём приложении на `net10.0` включите `PublishAot` в проекте приложения или в его профиле публикации. `ProjectReference` выбирает версию LES для `net8.0`. Добавьте `TrimmerRootDescriptor` для полей LES и всех пространств имён сетевой модели, включая базовые классы, вложенные типы и RPC. Примеры находятся в [Native.pubxml](NetworkSmoke/Properties/PublishProfiles/Native.pubxml) и [NetworkFields.xml](NetworkSmoke/NetworkFields.xml).
+
+Для WebRTC на win-x64 распространяйте `datachannel.dll`, `libcrypto-3-x64.dll` и `libssl-3-x64.dll` рядом с исполняемым файлом. DataChannelDotnet 1.3.1 выдаёт предупреждение IL3000 об `Assembly.Location`. Загрузка этих DLL и обмен по обоим каналам проверены из каталога публикации. Linux Native AOT требует отдельной проверки на Linux.
 
 ## Оригинальная LiteEntitySystem
 

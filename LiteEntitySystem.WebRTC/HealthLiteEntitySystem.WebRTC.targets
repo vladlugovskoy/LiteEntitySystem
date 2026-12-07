@@ -1,0 +1,5 @@
+<Project>
+  <ItemGroup Condition="'$(RuntimeIdentifier)' == 'browser-wasm'">
+    <WasmExtraFilesToDeploy Include="$(MSBuildThisFileDirectory)les-webrtc.js" />
+  </ItemGroup>
+</Project>

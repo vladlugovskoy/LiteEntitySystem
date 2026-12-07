@@ -1,0 +1,7 @@
+<Project>
+  <ItemGroup>
+    <ProjectReference Include="$(MSBuildThisFileDirectory)Shared/Shared.csproj" />
+    <ProjectReference Condition="'$(UseLocalPackages)' != 'true'" Include="$(LesRoot)LiteEntitySystem.WebRTC/LiteEntitySystem.WebRTC.csproj" />
+    <PackageReference Condition="'$(UseLocalPackages)' == 'true'" Include="HealthLiteEntitySystem.WebRTC" Version="1.3.0-health.2" />
+  </ItemGroup>
+</Project>

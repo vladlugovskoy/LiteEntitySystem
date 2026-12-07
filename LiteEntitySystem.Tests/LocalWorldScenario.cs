@@ -7,6 +7,15 @@ namespace LiteEntitySystem.Tests;
 internal static class LocalWorldScenario
 {
     private enum Kind : byte { Marker, Target, Pawn, Controller }
+    private enum Mode : short { Active = 351 }
+
+    private abstract class Counter : SyncableField
+    {
+        private SyncVar<int> _value;
+        public int Value { get => _value.Value; set => _value.Value = value; }
+    }
+
+    private sealed class TargetCounter : Counter { }
 
     private sealed class Target(EntityParams args) : EntityLogic(args)
     {
@@ -17,6 +26,8 @@ internal static class LocalWorldScenario
         [SyncVarFlags(SyncFlags.Interpolated | SyncFlags.LagCompensated)]
         public SyncVar<float> Position;
         public readonly SyncList<int> Items = new();
+        public readonly Counter Nested = new TargetCounter();
+        public SyncVar<Mode> State;
     }
 
     private sealed class SchemaProbe : IEntitySyncVarInfoPrinter
@@ -124,6 +135,8 @@ internal static class LocalWorldScenario
                     client.GetEntityById<TestEntity>(marker)?.CheckValue() == true)
                 {
                     baseline = true;
+                    target.Nested.Value = 731;
+                    target.State.Value = Mode.Active;
                     target.Items.Add(882); // SyncableField RPC after the compressed baseline.
                     marker.Destroy();
                 }
@@ -142,6 +155,7 @@ internal static class LocalWorldScenario
             if (baseline && interpolated && rewound && collections >= 3 &&
                 client.GetEntityById<TestEntity>(marker) == null &&
                 replica?.Items.Count == 2 && replica.Items[1] == 882 &&
+                replica.Nested.Value == 731 && replica.State.Value == Mode.Active &&
                 predicted is { PredictedSteps: > 1, ReplaySteps: > 0 } &&
                 predicted.Position.Value > 0 && predicted.Position.Value < 100000)
                 return $"PASS {IntPtr.Size * 8}-bit: schema={server.ClassDataHash:X16}, tick={server.Tick}, predict={predicted.PredictedSteps}, replay={predicted.ReplaySteps}, GC={collections}";

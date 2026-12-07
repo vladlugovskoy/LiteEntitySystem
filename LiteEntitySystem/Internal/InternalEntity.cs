@@ -256,6 +256,7 @@ namespace LiteEntitySystem.Internal
         internal void RegisterRpcInternal()
         {
             ref var classData = ref EntityManager.ClassDataDict[ClassId];
+            classData.BindFieldOffsets(this);
             
             //setup field ids for BindOnChange and pass on server this for OnChangedEvent to StateSerializer
             for (int i = 0; i < classData.FieldsCount; i++)

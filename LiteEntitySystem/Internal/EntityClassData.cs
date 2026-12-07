@@ -6,7 +6,7 @@ namespace LiteEntitySystem.Internal
 {
     internal struct SyncableFieldInfo
     {
-        public readonly int Offset;
+        public int Offset;
         public readonly SyncFlags Flags;
         public ushort RPCOffset;
 
@@ -52,6 +52,26 @@ namespace LiteEntitySystem.Internal
     
     internal struct EntityClassData
     {
+        private NativeFieldOffsets _pendingOffsets;
+
+        internal void BindFieldOffsets(InternalEntity entity)
+        {
+            if (_pendingOffsets == null) return;
+            var offsets = _pendingOffsets.Resolve(entity);
+            foreach (ref var field in Fields.AsSpan())
+            {
+                field.Offset = offsets[field.Offset];
+                if (field.FieldType == FieldType.SyncableSyncVar)
+                    field.SyncableSyncVarOffset = offsets[field.SyncableSyncVarOffset];
+            }
+            foreach (ref var field in LagCompensatedFields.AsSpan())
+                field.Offset = offsets[field.Offset];
+            foreach (ref var field in SyncableFields.AsSpan())
+                field.Offset = offsets[field.Offset];
+            foreach (ref var field in SyncableFieldsCustomRollback.AsSpan())
+                field.Offset = offsets[field.Offset];
+            _pendingOffsets = null;
+        }
         public readonly string ClassEnumName;
         
         public readonly ushort ClassId;
@@ -174,6 +194,9 @@ namespace LiteEntitySystem.Internal
 
         public EntityClassData(EntityManager entityManager, ushort filterId, Type entType, RegisteredTypeInfo typeInfo)
         {
+            var pending = _pendingOffsets = Utils.UseManagedFieldOffsets ? new NativeFieldOffsets() : null;
+            int Offset(FieldInfo field, int parent = -1) =>
+                pending == null ? Utils.GetFieldOffset(field) : pending.Record(field, parent);
             _dataCache = new Queue<byte[]>();
             PredictedSize = 0;
             FixedFieldsSize = 0;
@@ -248,7 +271,6 @@ namespace LiteEntitySystem.Internal
                     
                     var syncVarFlags = field.GetCustomAttribute<SyncVarFlags>() ?? baseType.GetCustomAttribute<SyncVarFlags>();
                     var syncFlags = syncVarFlags?.Flags ?? SyncFlags.None;
-                    int offset = Utils.GetFieldOffset(field);
                     
                     //syncvars
                     if (ft.IsGenericType && !ft.IsArray && ft.GetGenericTypeDefinition() == typeof(SyncVar<>))
@@ -268,7 +290,7 @@ namespace LiteEntitySystem.Internal
                         {
                             InterpolatedCount++;
                         }
-                        var fieldInfo = new EntityFieldInfo($"{baseType.Name}-{field.Name}", valueTypeProcessor, offset, syncVarFlags?.Flags ?? SyncFlags.None);
+                        var fieldInfo = new EntityFieldInfo($"{baseType.Name}-{field.Name}", valueTypeProcessor, Offset(field), syncVarFlags?.Flags ?? SyncFlags.None);
                         if (syncFlags.HasFlagFast(SyncFlags.LagCompensated))
                         {
                             lagCompensatedFields.Add(fieldInfo);
@@ -289,6 +311,7 @@ namespace LiteEntitySystem.Internal
                         //generic arguments (SyncArray<TStruct> etc) aren't visible in Fields
                         layoutHash.AddField(field);
                         layoutHash.Add((int)syncFlags);
+                        int offset = Offset(field);
                         syncableFields.Add(new SyncableFieldInfo(offset, syncFlags));
                         
                         //add custom rollbacked separately
@@ -337,7 +360,7 @@ namespace LiteEntitySystem.Internal
                                     Logger.LogWarning($"{SyncFlags.AlwaysRollback} and {SyncFlags.NeverRollBack} flags can't be used together! Field: {syncableType} - {syncableField.Name}");
                                 }
                                 
-                                int syncvarOffset = Utils.GetFieldOffset(syncableField);
+                                int syncvarOffset = Offset(syncableField, offset);
                                 var fieldInfo = new EntityFieldInfo($"{baseType.Name}-{field.Name}:{syncableField.Name}", valueTypeProcessor, offset, syncvarOffset, mergedSyncFlags);
                                 fields.Add(fieldInfo);
                                 FixedFieldsSize += fieldInfo.IntSize;

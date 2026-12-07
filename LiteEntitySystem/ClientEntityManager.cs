@@ -335,8 +335,10 @@ namespace LiteEntitySystem
         /// <returns>Deserialization result</returns>
         public unsafe DeserializeResult Deserialize(ReadOnlySpan<byte> inData)
         {
-            if (inData[0] != HeaderByte)
+            if (inData.IsEmpty || inData[0] != HeaderByte)
                 return DeserializeResult.HeaderCheckFailed;
+            if (inData.Length < 2)
+                return DeserializeResult.Error;
             fixed (byte* rawData = inData)
             {
                 if (inData[1] == InternalPackets.BaselineSync)

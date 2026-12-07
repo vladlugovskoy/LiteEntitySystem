@@ -1,0 +1,13 @@
+<Project>
+  <PropertyGroup>
+    <TargetFramework>net10.0</TargetFramework>
+    <PublishAot Condition="'$(GameNativeAot)' == 'true' and ('$(MSBuildProjectName)' == 'Server' or '$(MSBuildProjectName)' == 'Client')">true</PublishAot>
+    <ImplicitUsings>enable</ImplicitUsings>
+    <Nullable>enable</Nullable>
+    <LesRoot>$(MSBuildThisFileDirectory)..\..\</LesRoot>
+    <RestoreAdditionalProjectSources Condition="'$(UseLocalPackages)' == 'true'">$(LesRoot)artifacts/feed</RestoreAdditionalProjectSources>
+  </PropertyGroup>
+  <ItemGroup Condition="'$(MSBuildProjectName)' != 'Shared'">
+    <TrimmerRootDescriptor Include="$(MSBuildThisFileDirectory)NetworkFields.xml" />
+  </ItemGroup>
+</Project>

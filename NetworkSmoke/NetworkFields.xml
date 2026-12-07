@@ -1,0 +1,9 @@
+<linker>
+  <assembly fullname="LiteEntitySystem">
+    <type fullname="LiteEntitySystem.*" preserve="fields" required="false" />
+  </assembly>
+  <assembly fullname="NetworkSmoke">
+    <type fullname="NetworkSmoke.*" preserve="fields" required="false" />
+    <type fullname="LiteEntitySystem.Tests.*" preserve="fields" required="false" />
+  </assembly>
+</linker>

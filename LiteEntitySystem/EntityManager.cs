@@ -393,6 +393,7 @@ namespace LiteEntitySystem
         public void GetEntitySyncVarInfo(InternalEntity entity, IEntitySyncVarInfoPrinter resultPrinter)
         {
             ref var classData = ref ClassDataDict[entity.ClassId];
+            classData.BindFieldOffsets(entity);
             for(int i = 0; i < classData.FieldsCount; i++)
             {
                 ref var fi = ref classData.Fields[i]; 
